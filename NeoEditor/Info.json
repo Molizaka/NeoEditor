@@ -1,0 +1,11 @@
+{
+  "Id": "NeoEditor",
+  "DisplayName": "NeoEditor",
+  "Author": "Molizaka",
+  "Version": "0.1.0",
+  "ManagerVersion": "0.32.5",
+  "AssemblyName": "NeoEditor.dll",
+  "EntryMethod": "NeoEditor.Main.Load",
+  "HomePage": "",
+  "Repository": ""
+}

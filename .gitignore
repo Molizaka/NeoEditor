@@ -1,0 +1,26 @@
+# 编译产物
+bin/
+obj/
+
+# 反编译排查产物（版权归 7th Beat Games，不随仓库分发）
+.analysis/
+*.decompiled/
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# UnityModManager 运行时产物（部署后生成在 Mods 目录，不在仓库内）
+*.cache
+Settings.xml
+
+# 其他
+*.log
+dist/
+
+# 本地凭据（临时 token 文件，禁止入库）
+.token
+*.token
