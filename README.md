@@ -1,3 +1,5 @@
+# 若您在使用该模组的过程中遇到任何问题和BUG,请提issue
+
 # NeoEditor
 
 ADOFAI（A Dance of Fire and Ice）关卡编辑器增强面板：轨道相乘、创建形状（带实时预览）、角度标注、实时旋转、镜像、复制粘贴、批量编辑。
