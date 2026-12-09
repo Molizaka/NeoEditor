@@ -1,4 +1,11 @@
-# 二进制文件不做行尾转换
+# 统一 LF，避免 Windows 上整文件 diff
+* text=auto eol=lf
+
+# 二进制
 *.dll binary
 *.png binary
 *.zip binary
+
+# Windows 脚本保留 CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf

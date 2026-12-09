@@ -137,8 +137,11 @@ namespace NeoEditor
                 if (window != null) window.ApplySettings();
             }
 
-            bool floating = GUILayout.Toggle(Settings.ShowFloatingButton, " Show the draggable \"形\" button when the panel is hidden");
+            bool floating = GUILayout.Toggle(Settings.ShowFloatingButton, " Show the blue badge when the panel is collapsed");
             Settings.ShowFloatingButton = floating;
+
+            bool collapsed = GUILayout.Toggle(Settings.Collapsed, " Start collapsed (badge only)");
+            Settings.Collapsed = collapsed;
 
             GUILayout.Space(6f);
             GUILayout.Label("Toggle hotkey: " + Settings.Hotkey);

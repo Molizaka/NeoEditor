@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using NeoEditor.Core;
 using NeoEditor.Modules.BatchEdit;
 using NeoEditor.Modules.MagicShape;
@@ -10,35 +9,39 @@ using UnityEngine;
 namespace NeoEditor
 {
     /// <summary>
-    /// 编辑器内悬浮面板（IMGUI 外壳）。
+    /// 编辑器内的大窗口（IMGUI 外壳）。
     ///
-    /// 这里只负责：窗口框、页签、状态栏、显隐热键、鼠标/键盘拦截标志；
-    /// 具体功能全部由 IEditorModule 实现（形状 / 批量 …）。
+    /// 结构：左侧分类栏（形状 / 高级轨道 / 批量 / 收起）+ 右侧功能内容。
+    /// 收起后变成右下角可拖动的蓝色渐变小标志，点一下展开。
     /// </summary>
     internal class PanelWindow : MonoBehaviour
     {
         internal static PanelWindow Instance;
         internal static bool PointerOverPanel;
 
+        /// <summary>由 Harmony 补丁维护的"正在试玩"标志（playMode 在暂停时会返回 false，不可靠）。</summary>
+        internal static bool EditorPlaying;
+
         private const int WindowId = 0x4E45;
+        private const float BadgeSize = 56f;
+        private const float SidebarWidth = 148f;
 
         private scnEditor _editor;
         private readonly ModuleHost _host = new ModuleHost();
 
-        private Rect _rect = new Rect(40f, 90f, 380f, 580f);
+        private Rect _rect = new Rect(60f, 80f, 780f, 560f);
         private Rect _savedRect;
-        private Rect _buttonRect = new Rect(24f, 220f, 46f, 46f);
-        private bool _buttonDragging;
-        private bool _buttonMoved;
+        private Rect _badgeRect = new Rect(24f, 220f, BadgeSize, BadgeSize);
+        private bool _collapsed;
+
         private bool _resizing;
         private Vector2 _resizeStart;
         private Vector2 _resizeOrigin;
-        private Vector2 _buttonDragStart;
-        private Vector2 _buttonOrigin;
-        private bool _visible = true;
 
-        /// <summary>由 Harmony 补丁维护的"正在试玩"标志（比 playMode 可靠：playMode 在暂停时会返回 false）。</summary>
-        internal static bool EditorPlaying;
+        private bool _badgeDragging;
+        private bool _badgeMoved;
+        private Vector2 _badgeDragStart;
+        private Vector2 _badgeOrigin;
 
         private string _status = string.Empty;
         private float _statusUntil;
@@ -47,7 +50,7 @@ namespace NeoEditor
 
         internal bool Visible
         {
-            get { return _visible; }
+            get { return !_collapsed; }
         }
 
         /// <summary>面板里有输入框正在获得焦点 —— 编辑器自己的数字/退格快捷键必须让路。</summary>
@@ -56,7 +59,7 @@ namespace NeoEditor
             get
             {
                 PanelWindow window = Instance;
-                return window != null && window._visible && window._editingText;
+                return window != null && !window._collapsed && window._editingText;
             }
         }
 
@@ -65,6 +68,10 @@ namespace NeoEditor
             PanelWindow window = Instance;
             if (window != null) window.SetStatus(text);
         }
+
+        // ------------------------------------------------------------------
+        // 绑定 / 设置
+        // ------------------------------------------------------------------
 
         internal void Bind(scnEditor editor)
         {
@@ -80,7 +87,7 @@ namespace NeoEditor
             _host.StartAll(editor);
 
             ApplySettings();
-            _visible = Main.Settings.ShowPanel;
+            _collapsed = Main.Settings.Collapsed;
         }
 
         internal void ApplySettings()
@@ -93,28 +100,45 @@ namespace NeoEditor
             ClampRect();
             _savedRect = _rect;
 
-            _buttonRect = new Rect(Main.Settings.ButtonX, Main.Settings.ButtonY, 46f, 46f);
-            ClampButton();
+            _badgeRect = new Rect(Main.Settings.BadgeX, Main.Settings.BadgeY, BadgeSize, BadgeSize);
+            ClampBadge();
         }
 
         internal void Show()
         {
-            _visible = true;
-            Main.Settings.ShowPanel = true;
+            Expand();
         }
 
         internal void Hide()
         {
-            _visible = false;
-            Main.Settings.ShowPanel = false;
-            PointerOverPanel = false;
-            _host.DeactivateCurrent();
+            Collapse();
         }
 
         internal void Toggle()
         {
-            if (_visible) Hide();
-            else Show();
+            if (_collapsed) Expand();
+            else Collapse();
+        }
+
+        private void Expand()
+        {
+            _collapsed = false;
+            Main.Settings.Collapsed = false;
+            SaveSettings();
+        }
+
+        private void Collapse()
+        {
+            _collapsed = true;
+            Main.Settings.Collapsed = true;
+            PointerOverPanel = false;
+            _host.DeactivateCurrent();
+            SaveSettings();
+        }
+
+        private void SaveSettings()
+        {
+            if (Main.ModEntry != null) Main.Settings.Save(Main.ModEntry);
         }
 
         // ------------------------------------------------------------------
@@ -135,9 +159,8 @@ namespace NeoEditor
             }
             catch (Exception ex)
             {
-                _visible = false;
                 PointerOverPanel = false;
-                Log.Exception("NeoEditor 面板 Update 异常，已自动隐藏面板", ex);
+                Log.Exception("NeoEditor 面板 Update 异常", ex);
             }
         }
 
@@ -145,7 +168,6 @@ namespace NeoEditor
         {
             if (!Main.Enabled)
             {
-                _visible = false;
                 PointerOverPanel = false;
                 return;
             }
@@ -155,10 +177,9 @@ namespace NeoEditor
                 Toggle();
             }
 
-            if (!_visible || IsPlaying())
+            if (IsPlaying())
             {
-                Vector2 buttonMouse = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
-                PointerOverPanel = !IsPlaying() && Main.Settings.ShowFloatingButton && _buttonRect.Contains(buttonMouse);
+                PointerOverPanel = false;
 
                 if (!_deactivatedForPlay)
                 {
@@ -171,13 +192,16 @@ namespace NeoEditor
 
             _deactivatedForPlay = false;
 
-            // 预览由外壳驱动（模块只在可见时才画 UI）
-            Modules.MagicShape.ShapePreview.Tick();
-
             Vector2 guiMouse = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
-            PointerOverPanel = _visible
-                ? _rect.Contains(guiMouse)
-                : Main.Settings.ShowFloatingButton && _buttonRect.Contains(guiMouse);
+
+            if (_collapsed)
+            {
+                PointerOverPanel = Main.Settings.ShowFloatingButton && _badgeRect.Contains(guiMouse);
+                return;
+            }
+
+            PointerOverPanel = _rect.Contains(guiMouse);
+            ShapePreview.Tick();
         }
 
         private void OnGUI()
@@ -189,34 +213,25 @@ namespace NeoEditor
                 return;
             }
 
-            if (!_visible)
-            {
-                _editingText = false;
-                try
-                {
-                    UITheme.Ensure();
-                    DrawFloatingButton();
-                }
-                catch (Exception ex)
-                {
-                    Log.Exception("NeoEditor 浮动按钮绘制异常", ex);
-                }
-
-                return;
-            }
-
             try
             {
                 UITheme.Ensure();
 
+                if (_collapsed)
+                {
+                    _editingText = false;
+                    if (Main.Settings.ShowFloatingButton) DrawBadge();
+                    return;
+                }
+
                 HandleResize();
                 _rect = GUILayout.Window(WindowId, _rect, DrawWindow, "NeoEditor", UITheme.Window);
+                _editingText = UiKit.IsEditingText;
 
                 if (Event.current.type == EventType.Repaint)
                 {
                     GUI.DrawTexture(GripRect, UITheme.GripTexture);
                 }
-                _editingText = UiKit.IsEditingText;
 
                 if (Event.current.type == EventType.MouseUp && _rect != _savedRect)
                 {
@@ -227,10 +242,95 @@ namespace NeoEditor
             {
                 PointerOverPanel = false;
                 _editingText = false;
-                _visible = false;
-                Log.Exception("NeoEditor 面板绘制异常，已自动隐藏面板", ex);
+                Log.Exception("NeoEditor 面板绘制异常", ex);
             }
         }
+
+        private void OnDestroy()
+        {
+            ShapePreview.Disable();
+            PastePreview.Disable();
+            AngleLabels.Clear();
+            _host.CloseAll();
+
+            if (Instance == this) Instance = null;
+            PointerOverPanel = false;
+            _editingText = false;
+        }
+
+        // ------------------------------------------------------------------
+        // 界面
+        // ------------------------------------------------------------------
+
+        private void DrawWindow(int id)
+        {
+            GUILayout.BeginHorizontal();
+
+            _host.DrawSidebar(SidebarWidth, Collapse);
+
+            GUILayout.Box(GUIContent.none, UITheme.VDivider, GUILayout.Width(1f), GUILayout.ExpandHeight(true));
+
+            GUILayout.BeginVertical();
+            GUILayout.Space(4f);
+
+            _host.DrawCurrent();
+
+            GUILayout.FlexibleSpace();
+            UiKit.Divider();
+
+            if (!string.IsNullOrEmpty(_status) && Time.unscaledTime < _statusUntil)
+            {
+                UiKit.Hint(_status);
+            }
+            else
+            {
+                UiKit.Hint(L.T("F8 收起 / 展开", "F8 collapse / expand"));
+            }
+
+            GUILayout.Space(2f);
+            GUILayout.EndVertical();
+
+            GUILayout.EndHorizontal();
+
+            // 只有标题栏可拖动
+            GUI.DragWindow(new Rect(0f, 0f, 10000f, 24f));
+        }
+
+        private void DrawBadge()
+        {
+            Event e = Event.current;
+
+            if (e.type == EventType.MouseDown && e.button == 0 && _badgeRect.Contains(e.mousePosition))
+            {
+                _badgeDragging = true;
+                _badgeMoved = false;
+                _badgeDragStart = e.mousePosition;
+                _badgeOrigin = _badgeRect.position;
+                e.Use();
+            }
+            else if (e.type == EventType.MouseDrag && _badgeDragging)
+            {
+                Vector2 delta = e.mousePosition - _badgeDragStart;
+                if (delta.magnitude > 4f) _badgeMoved = true;
+                _badgeRect.position = _badgeOrigin + delta;
+                ClampBadge();
+                e.Use();
+            }
+            else if (e.type == EventType.MouseUp && _badgeDragging)
+            {
+                _badgeDragging = false;
+                SaveBadgePosition();
+
+                if (!_badgeMoved) Expand();
+                e.Use();
+            }
+
+            GUI.Box(_badgeRect, "N", UITheme.Badge);
+        }
+
+        // ------------------------------------------------------------------
+        // 窗口缩放
+        // ------------------------------------------------------------------
 
         private Rect GripRect
         {
@@ -246,8 +346,8 @@ namespace NeoEditor
                 if (e.type == EventType.MouseDrag)
                 {
                     Vector2 delta = e.mousePosition - _resizeStart;
-                    _rect.width = Mathf.Clamp(_resizeOrigin.x + delta.x, 320f, Mathf.Max(320f, Screen.width));
-                    _rect.height = Mathf.Clamp(_resizeOrigin.y + delta.y, 300f, Mathf.Max(300f, Screen.height));
+                    _rect.width = Mathf.Clamp(_resizeOrigin.x + delta.x, 620f, Mathf.Max(620f, Screen.width));
+                    _rect.height = Mathf.Clamp(_resizeOrigin.y + delta.y, 420f, Mathf.Max(420f, Screen.height));
                     e.Use();
                 }
                 else if (e.type == EventType.MouseUp)
@@ -267,91 +367,6 @@ namespace NeoEditor
                 _resizeOrigin = new Vector2(_rect.width, _rect.height);
                 e.Use();
             }
-        }
-
-        private void DrawFloatingButton()
-        {
-            Event e = Event.current;
-
-            // 手动拖拽：MouseDown 记录、MouseDrag 移动、MouseUp 结束（拖动过就不触发点击）
-            if (e.type == EventType.MouseDown && e.button == 0 && _buttonRect.Contains(e.mousePosition))
-            {
-                _buttonDragging = true;
-                _buttonMoved = false;
-                _buttonDragStart = e.mousePosition;
-                _buttonOrigin = _buttonRect.position;
-                e.Use();
-            }
-            else if (e.type == EventType.MouseDrag && _buttonDragging)
-            {
-                Vector2 delta = e.mousePosition - _buttonDragStart;
-                if (delta.magnitude > 4f) _buttonMoved = true;
-                _buttonRect.position = _buttonOrigin + delta;
-                ClampButton();
-                e.Use();
-            }
-            else if (e.type == EventType.MouseUp && _buttonDragging)
-            {
-                _buttonDragging = false;
-                SaveButtonPosition();
-
-                // 拖动过就不算点击；没拖动才是开面板
-                if (!_buttonMoved) Show();
-                e.Use();
-            }
-
-            // 纯绘制（不参与 IMGUI 交互，点击/拖动全部自己处理）
-            GUI.Box(_buttonRect, "形", UITheme.FloatButton);
-        }
-
-        private void SaveButtonPosition()
-        {
-            Main.Settings.ButtonX = _buttonRect.x;
-            Main.Settings.ButtonY = _buttonRect.y;
-            if (Main.ModEntry != null) Main.Settings.Save(Main.ModEntry);
-        }
-
-        private void ClampButton()
-        {
-            float x = Mathf.Clamp(_buttonRect.x, 0f, Mathf.Max(0f, Screen.width - _buttonRect.width));
-            float y = Mathf.Clamp(_buttonRect.y, 0f, Mathf.Max(0f, Screen.height - _buttonRect.height));
-            _buttonRect = new Rect(x, y, _buttonRect.width, _buttonRect.height);
-        }
-
-        private void DrawWindow(int id)
-        {
-            GUILayout.Space(2f);
-
-            _host.DrawTabs();
-            UiKit.Divider();
-
-            _host.DrawCurrent();
-
-            GUILayout.Space(2f);
-            UiKit.Divider();
-
-            if (!string.IsNullOrEmpty(_status) && Time.unscaledTime < _statusUntil)
-            {
-                UiKit.Hint(_status);
-            }
-            else
-            {
-                UiKit.Hint(L.T("F8 收起面板", "F8 hides this panel"));
-            }
-
-            GUI.DragWindow(new Rect(0f, 0f, 10000f, 24f));
-        }
-
-        private void OnDestroy()
-        {
-            Modules.MagicShape.ShapePreview.Disable();
-            AngleLabels.Clear();
-            PastePreview.Disable();
-            _host.CloseAll();
-
-            if (Instance == this) Instance = null;
-            PointerOverPanel = false;
-            _editingText = false;
         }
 
         // ------------------------------------------------------------------
@@ -395,17 +410,30 @@ namespace NeoEditor
             Main.Settings.PanelY = _rect.y;
             Main.Settings.PanelWidth = _rect.width;
             Main.Settings.PanelHeight = _rect.height;
+            SaveSettings();
+        }
 
-            if (Main.ModEntry != null) Main.Settings.Save(Main.ModEntry);
+        private void SaveBadgePosition()
+        {
+            Main.Settings.BadgeX = _badgeRect.x;
+            Main.Settings.BadgeY = _badgeRect.y;
+            SaveSettings();
         }
 
         private void ClampRect()
         {
-            float width = Mathf.Clamp(_rect.width, 320f, Mathf.Max(320f, Screen.width));
-            float height = Mathf.Clamp(_rect.height, 300f, Mathf.Max(300f, Screen.height));
-            float x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - 100f));
-            float y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - 60f));
+            float width = Mathf.Clamp(_rect.width, 620f, Mathf.Max(620f, Screen.width));
+            float height = Mathf.Clamp(_rect.height, 420f, Mathf.Max(420f, Screen.height));
+            float x = Mathf.Clamp(_rect.x, 0f, Mathf.Max(0f, Screen.width - 160f));
+            float y = Mathf.Clamp(_rect.y, 0f, Mathf.Max(0f, Screen.height - 80f));
             _rect = new Rect(x, y, width, height);
+        }
+
+        private void ClampBadge()
+        {
+            float x = Mathf.Clamp(_badgeRect.x, 0f, Mathf.Max(0f, Screen.width - BadgeSize));
+            float y = Mathf.Clamp(_badgeRect.y, 0f, Mathf.Max(0f, Screen.height - BadgeSize));
+            _badgeRect = new Rect(x, y, BadgeSize, BadgeSize);
         }
     }
 }

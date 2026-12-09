@@ -28,9 +28,15 @@ namespace NeoEditor.UI
         internal static GUIStyle TextField;
         internal static GUIStyle Divider;
         internal static GUIStyle FloatButton;
+        internal static GUIStyle Sidebar;
+        internal static GUIStyle SidebarOn;
+        internal static GUIStyle SidebarOff;
+        internal static GUIStyle VDivider;
+        internal static GUIStyle Badge;
 
         internal static Font UiFont;
         internal static Texture2D GripTexture;
+        internal static Texture2D BadgeTexture;
 
         // 深色 + 浅蓝
         internal static readonly Color TextMain = new Color32(230, 234, 239, 255);
@@ -53,6 +59,10 @@ namespace NeoEditor.UI
         private static Texture2D _dangerHover;
         private static Texture2D _line;
         private static Texture2D _clear;
+        private static Texture2D _sideBg;
+        private static Texture2D _sideOn;
+        private static Texture2D _sideOff;
+        private static Texture2D _vline;
 
         internal static void Ensure()
         {
@@ -75,6 +85,11 @@ namespace NeoEditor.UI
             _line = Flat(4, new Color32(38, 44, 52, 255));
             _clear = Flat(4, new Color32(0, 0, 0, 0));
             GripTexture = MakeGrip(18);
+            _sideBg = Rounded(40, 10, new Color32(22, 26, 32, 255), new Color32(38, 45, 54, 255), 1f);
+            _sideOn = Rounded(32, 8, new Color32(56, 132, 208, 255), new Color32(86, 166, 232, 255), 1f);
+            _sideOff = Rounded(32, 8, new Color32(0, 0, 0, 0), new Color32(0, 0, 0, 0), 0f);
+            _vline = Flat(4, new Color32(38, 44, 52, 255));
+            BadgeTexture = GradientBadge(72, 18, new Color32(86, 176, 244, 255), new Color32(36, 104, 198, 255), new Color32(140, 205, 255, 255));
 
             Window = MakeStyle(GUI.skin.window, _panel, _panel, _panel, TextMain, 13);
             Window.border = new RectOffset(12, 12, 32, 12);
@@ -148,6 +163,30 @@ namespace NeoEditor.UI
             FloatButton = MakeStyle(GUI.skin.button, _accent, _accent, _accent, Color.white, 16);
             FloatButton.border = new RectOffset(10, 10, 10, 10);
             FloatButton.fontStyle = FontStyle.Bold;
+
+            Sidebar = MakeStyle(GUI.skin.box, _sideBg, _sideBg, _sideBg, TextMain, 12);
+            Sidebar.border = new RectOffset(10, 10, 10, 10);
+            Sidebar.padding = new RectOffset(6, 6, 6, 6);
+
+            SidebarOn = MakeStyle(GUI.skin.button, _sideOn, _sideOn, _sideOn, Color.white, 13);
+            SidebarOn.border = new RectOffset(8, 8, 8, 8);
+            SidebarOn.fontStyle = FontStyle.Bold;
+            SidebarOn.alignment = TextAnchor.MiddleLeft;
+            SidebarOn.padding = new RectOffset(14, 8, 4, 4);
+
+            SidebarOff = MakeStyle(GUI.skin.button, _sideOff, _rowHover, _rowActive, TextDim, 13);
+            SidebarOff.border = new RectOffset(8, 8, 8, 8);
+            SidebarOff.alignment = TextAnchor.MiddleLeft;
+            SidebarOff.padding = new RectOffset(14, 8, 4, 4);
+
+            VDivider = MakeStyle(GUI.skin.box, _vline, _vline, _vline, TextDim, 1);
+            VDivider.border = new RectOffset(0, 0, 0, 0);
+            VDivider.margin = new RectOffset(0, 0, 0, 0);
+
+            Badge = MakeStyle(GUI.skin.box, BadgeTexture, BadgeTexture, BadgeTexture, Color.white, 22);
+            Badge.border = new RectOffset(18, 18, 18, 18);
+            Badge.fontStyle = FontStyle.Bold;
+            Badge.alignment = TextAnchor.MiddleCenter;
         }
 
         private static GUIStyle MakeStyle(
@@ -240,6 +279,46 @@ namespace NeoEditor.UI
 
             Color32[] pixels = new Color32[size * size];
             for (int i = 0; i < pixels.Length; i++) pixels[i] = color;
+            tex.SetPixels32(pixels);
+            tex.Apply(false, true);
+            return tex;
+        }
+
+        /// <summary>竖直渐变的圆角纹理（用于收起后的小标志）。</summary>
+        private static Texture2D GradientBadge(int size, int radius, Color32 top, Color32 bottom, Color32 border)
+        {
+            Texture2D tex = new Texture2D(size, size, TextureFormat.ARGB32, false);
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+
+            Color32[] pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float t = (float)y / (size - 1);
+                Color32 fill = Color32.Lerp(bottom, top, t);
+
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = Mathf.Max(radius - x, 0);
+                    dx = Mathf.Max(dx, x - (size - 1 - radius));
+                    float dy = Mathf.Max(radius - y, 0);
+                    dy = Mathf.Max(dy, y - (size - 1 - radius));
+                    float distance = Mathf.Sqrt(dx * dx + dy * dy);
+
+                    float alpha = Mathf.Clamp01(radius - distance + 0.5f);
+                    if (alpha <= 0.001f)
+                    {
+                        pixels[y * size + x] = new Color32(0, 0, 0, 0);
+                        continue;
+                    }
+
+                    Color32 color = (radius - distance) < 1.2f ? border : fill;
+                    color.a = (byte)Mathf.RoundToInt(color.a * alpha);
+                    pixels[y * size + x] = color;
+                }
+            }
+
             tex.SetPixels32(pixels);
             tex.Apply(false, true);
             return tex;

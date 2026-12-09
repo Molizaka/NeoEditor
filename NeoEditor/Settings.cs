@@ -15,16 +15,20 @@ namespace NeoEditor
         /// <summary>面板显隐热键（默认 F8）。</summary>
         public KeyCode Hotkey = KeyCode.F8;
 
-        /// <summary>收起面板时是否显示可拖动的"形"按钮。</summary>
+        /// <summary>是否以"收起"状态启动（只显示小标志）。</summary>
+        public bool Collapsed = false;
+
+        /// <summary>收起后是否显示可拖动的蓝色小标志。</summary>
         public bool ShowFloatingButton = true;
 
-        public float ButtonX = 24f;
-        public float ButtonY = 220f;
+        /// <summary>小标志的位置。</summary>
+        public float BadgeX = 24f;
+        public float BadgeY = 220f;
 
         /// <summary>面板位置与尺寸（屏幕像素，左上角原点）。</summary>
-        public float PanelX = 40f;
-        public float PanelY = 90f;
-        public float PanelWidth = 360f;
+        public float PanelX = 60f;
+        public float PanelY = 80f;
+        public float PanelWidth = 780f;
         public float PanelHeight = 560f;
 
         /// <summary>界面语言：true = 简体中文，false = English。</summary>
