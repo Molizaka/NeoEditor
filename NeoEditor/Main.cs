@@ -36,6 +36,10 @@ namespace NeoEditor
                 Settings = new Settings();
             }
 
+            // 从旧版（窄面板）升级上来时，把窗口尺寸拉到新布局的最小值，避免"大窗口"变小窗
+            if (Settings.PanelWidth < 620f) Settings.PanelWidth = 780f;
+            if (Settings.PanelHeight < 420f) Settings.PanelHeight = 560f;
+
             L.Chinese = Settings.Chinese;
 
             modEntry.OnToggle = OnToggle;
